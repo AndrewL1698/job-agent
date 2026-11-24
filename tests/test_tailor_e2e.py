@@ -78,12 +78,17 @@ class TailorEndToEnd(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def gate(self, pdf: Path, resume: Path, master: Path) -> None:
+    def run_gate(self, pdf: Path, resume: Path, master: Path, extra: list[str]) -> tuple[int, str]:
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
             rc = resume_gate.main(["--pdf", str(pdf), "--resume", str(resume), "--master", str(master),
-                                   "--out", str(self.dir / (pdf.stem + "-gate"))])
-        self.assertEqual(rc, 0, f"gate failed for {pdf.name}:\n" + buf.getvalue())
+                                   "--out", str(self.dir / (pdf.stem + "-gate")),
+                                   "--prefs", str(self.dir / "no-preferences.yaml"), *extra])
+        return rc, buf.getvalue()
+
+    def gate(self, pdf: Path, resume: Path, master: Path, extra: list[str] | None = None) -> None:
+        rc, out = self.run_gate(pdf, resume, master, extra or ["--no-jd"])
+        self.assertEqual(rc, 0, f"gate failed for {pdf.name}:\n" + out)
         for name in ("full-110dpi.png", "top-half-220dpi.png", "bottom-half-220dpi.png"):
             self.assertTrue((self.dir / (pdf.stem + "-gate") / name).stat().st_size > 10_000)
         self.assertTrue(resume_gate.verify(pdf)[0])
@@ -137,7 +142,21 @@ class TailorEndToEnd(unittest.TestCase):
         self.assertEqual(resume_check.run_checks(master.read_text(encoding="utf-8"), text), [])
         order = [e["title"] for e in resume_check.parse_entries(text) if e["kind"] == "project"]
         self.assertEqual(order[0], "Shuttle")
-        self.gate(build(copy), copy, master)
+        pdf = build(copy)
+        cov = ["--jd", str(jd), "--exclude", str(excl), "--company", "Northwind"]
+        self.gate(pdf, copy, master, cov)
+        receipt = json.loads(resume_gate.receipt_path(pdf).read_text(encoding="utf-8"))
+        self.assertGreaterEqual(receipt["coverage"]["percent"], 95.0)
+
+        # A full-coverage user (target 100) gets a FAIL and no receipt while one posting term is missing.
+        prefs = self.dir / "preferences.yaml"
+        prefs.write_text("tailoring:\n  coverage_target: 100\n", encoding="utf-8")
+        rc, out = self.run_gate(pdf, copy, master, cov + ["--prefs", str(prefs)])
+        self.assertEqual(rc, 1, out)
+        self.assertIn("coverage violations: 1", out)
+        self.assertIn("target 100%", out)
+        self.assertIn("VERDICT: FAIL", out)
+        self.assertFalse(resume_gate.verify(pdf)[0])
 
 
 if __name__ == "__main__":
