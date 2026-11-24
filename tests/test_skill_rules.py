@@ -88,6 +88,20 @@ class ResumeGateBeforeUpload(unittest.TestCase):
         self.assertIn("<workspace>/interview-prep/<job_key>-defense.md", text)
         self.assertIn("Never drop a missing term silently", text)
 
+    def test_coverage_target_is_enforced_and_full_coverage_never_asks(self):
+        text = (SKILLS / "tailor-resume" / "SKILL.md").read_text(encoding="utf-8")
+        cov = section(text, "## Coverage", "## Steps")
+        self.assertIn("tailoring.coverage_target", cov)
+        self.assertIn("fails below the target", cov)
+        self.assertIn("Do not ask about missing terms", cov)
+        self.assertIn("Saving an added term to the master is optional", cov)
+        self.assertIn("checkable facts", cov)
+        self.assertNotIn("at least 95% of claimable terms", text)
+        self.assertIn("--jd <jd>", text)
+        self.assertIn("coverage violations: 0", text)
+        applier = (SKILLS / "job-setup" / "assets" / "job-applier.md").read_text(encoding="utf-8")
+        self.assertIn("--jd <jd_path>", applier)
+
     def test_every_uploader_verifies_the_gate(self):
         for path in (SKILLS / "job-setup" / "assets" / "job-applier.md", SKILLS / "job-run" / "SKILL.md",
                      SKILLS / "apply-fill" / "SKILL.md"):
@@ -205,7 +219,7 @@ class SetupGatesGeneralResume(unittest.TestCase):
 
     def test_practice_run_gates_the_general_resume_first(self):
         step = section(self.text, "**Practice run**", "**Summary screen.**")
-        gate = "python3 ../tailor-resume/scripts/resume_gate.py --pdf <general>.pdf --resume <general>.tex --master <master>"
+        gate = "python3 ../tailor-resume/scripts/resume_gate.py --pdf <general>.pdf --resume <general>.tex --master <master> --no-jd"
         self.assertIn(gate, step)
         self.assertLess(step.index("resume_gate.py"), step.index("Run the job-run skill"))
 

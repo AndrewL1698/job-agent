@@ -21,7 +21,7 @@ The README is the short version. This page has the detail: each skill, the brows
 | Setup | `job-setup` | Writes your preferences and standing answers, records your master resume, attaches to Chrome, captures your JobRight feed |
 | Scan | `job-scan` | Reads your JobRight "Most Recent" feed down to the last card it saw. Falls back to the Indeed MCP connector |
 | Gate | `job-gate` | Filters by title and role fit, term, pay floor, location, freshness (it cuts reposts by first-seen and the employer's own posting date) and caps. Checks that you have not applied to that req already and stops the job if that check cannot run. Keeps the best one or two roles per company and holds jobs waiting on a referral |
-| Tailor | `tailor-resume` | Copies your master, picks the best entries and bullets, reports keyword coverage before and after, asks you about missing terms |
+| Tailor | `tailor-resume` | Copies your master, picks the best entries and bullets, reports keyword coverage before and after against your `tailoring.coverage_target`, asks you about missing terms below a 100 target |
 | Fill | `apply-fill` | Fills the form in its own tab with real clicks and typing, uploads the resume, checks every field |
 | Sign in | `portal-auth` | Tries Sign in with Google, then Microsoft, then LinkedIn, then a login Chrome already saved. Otherwise it parks the job for you |
 | Run | `job-run` | Runs the loop, one applier per job, each with its own browser connection, then re-checks every form |
@@ -63,10 +63,10 @@ Start from [`skills/job-setup/assets/master-resume.tex`](../skills/job-setup/ass
 python3 skills/tailor-resume/scripts/keyword_coverage.py --jd jd.txt --resume tailored.tex --before master.tex --min 95
 python3 skills/tailor-resume/scripts/resume_check.py --master master.tex --resume tailored.tex
 tectonic -X compile tailored.tex
-python3 skills/tailor-resume/scripts/resume_gate.py --pdf tailored.pdf --resume tailored.tex --master master.tex
+python3 skills/tailor-resume/scripts/resume_gate.py --pdf tailored.pdf --resume tailored.tex --master master.tex --jd jd.txt
 ```
 
-The gate prints `VERDICT: PASS` only when the content check and the layout check (one page filled to full height, bullets at most 2 lines with every line at least 95% full, no orphan lines, uniform spacing) are clean. It renders three PNGs to look at, and writes a receipt that `resume_gate.py --verify` checks before any upload.
+The gate prints `VERDICT: PASS` only when the content check and the layout check (one page filled to full height, bullets at most 2 lines with every line at least 95% full, no orphan lines, uniform spacing) are clean and the copy reaches `tailoring.coverage_target` in `preferences.yaml` (95 by default; 100 puts every posting term on the page, tools you have not used in a Skills row). It renders three PNGs to look at, and writes a receipt that `resume_gate.py --verify` checks before any upload.
 
 ## Browser
 

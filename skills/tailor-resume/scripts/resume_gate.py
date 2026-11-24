@@ -1,13 +1,20 @@
 #!/usr/bin/env python3
-"""Resume gate: content check + PDF layout check + three PNGs for the visual review.
+"""Resume gate: content check + keyword coverage + PDF layout check + three PNGs.
 
 A tailored PDF is uploaded only after this gate prints `VERDICT: PASS` and someone has
 looked at all three PNGs. On a pass it writes a receipt next to the PDF
 (`<name>.pdf.gate.json`, holding the PDF's SHA-256); `--verify` checks that receipt, so
 an uploader can refuse a PDF that was never gated or was rebuilt after the gate.
 
-  python3 resume_gate.py --pdf copy.pdf --resume copy.tex --master master.tex
+  python3 resume_gate.py --pdf copy.pdf --resume copy.tex --master master.tex --jd jd.txt
+  python3 resume_gate.py --pdf general.pdf --resume general.tex --master master.tex --no-jd
   python3 resume_gate.py --verify copy.pdf          # exit 0 only for a passed, unchanged PDF
+
+Coverage: a tailored copy is scored against its job description (`--jd`, plus the same
+`--also`, `--exclude` and `--company` options as keyword_coverage.py) and fails below the
+target. The target is `--min-coverage`, else `tailoring.coverage_target` in the workspace's
+profile/preferences.yaml (`--prefs` to point elsewhere), else 95. `--no-jd` skips coverage
+and is only for the general resume, which has no posting.
 
 Renders into `--out` (default: a `gate/` folder next to the PDF):
   full-110dpi.png, top-half-220dpi.png, bottom-half-220dpi.png
@@ -22,13 +29,53 @@ import argparse
 import datetime as dt
 import hashlib
 import json
+import os
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import keyword_coverage  # noqa: E402
 import layout_check  # noqa: E402
 import resume_check  # noqa: E402
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "job-gate" / "scripts"))
+import prefs_yaml  # noqa: E402
+
+DEFAULT_COVERAGE_TARGET = 95.0
+
+
+def default_prefs() -> Path:
+    home = os.environ.get("JOB_AGENT_HOME") or str(Path.home() / ".job-agent")
+    return Path(home).expanduser() / "profile" / "preferences.yaml"
+
+
+def coverage_target(cli: float | None, prefs: Path | None) -> tuple[float, str]:
+    """The coverage percent a tailored copy must reach, and where that number came from."""
+    if cli is not None:
+        return cli, "--min-coverage"
+    path = prefs or default_prefs()
+    if path.is_file():
+        value = (prefs_yaml.load(path).get("tailoring") or {}).get("coverage_target")
+        if value is not None:
+            return float(value), f"tailoring.coverage_target in {path}"
+    return DEFAULT_COVERAGE_TARGET, "default"
+
+
+def score(resume_text: str, jd: Path, also: Path | None, exclude: Path | None,
+          company: str | None) -> tuple[dict, list[str]]:
+    """Coverage of the copy against the posting, and the excluded terms (for the report)."""
+    terms = keyword_coverage.extract_terms(jd.read_text(encoding="utf-8"), company)
+    if also:
+        have = {t.name.lower() for t in terms}
+        terms += [t for t in keyword_coverage.parse_terms_file(also.read_text(encoding="utf-8"))
+                  if t.name.lower() not in have]
+    dropped: list[str] = []
+    if exclude:
+        drop = {t.name.lower() for t in keyword_coverage.parse_terms_file(exclude.read_text(encoding="utf-8"))}
+        dropped = [t.name for t in terms if t.name.lower() in drop]
+        terms = [t for t in terms if t.name.lower() not in drop]
+    return keyword_coverage.coverage(resume_text, terms), dropped
 
 
 def sha256(path: Path) -> str:
@@ -39,10 +86,11 @@ def receipt_path(pdf: Path) -> Path:
     return pdf.with_name(pdf.name + ".gate.json")
 
 
-def write_receipt(pdf: Path, resume: Path, pngs: list[Path]) -> Path:
+def write_receipt(pdf: Path, resume: Path, pngs: list[Path], coverage: dict | None = None) -> Path:
     out = receipt_path(pdf)
     out.write_text(json.dumps({"verdict": "PASS", "pdf": str(pdf.resolve()), "sha256": sha256(pdf),
                                "source": str(resume.resolve()), "pngs": [str(p) for p in pngs],
+                               "coverage": coverage,
                                "at": dt.datetime.now().isoformat(timespec="seconds")}, indent=2) + "\n",
                    encoding="utf-8")
     return out
@@ -92,6 +140,13 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--master", help="the master resume (numbers must trace to it)")
     ap.add_argument("--out", help="folder for the PNGs (default: <pdf folder>/gate)")
     ap.add_argument("--min-fill", type=int, default=95)
+    ap.add_argument("--jd", help="job description text file; the copy must reach the coverage target")
+    ap.add_argument("--also", help="terms file added on top of automatic extraction (keyword_coverage.py)")
+    ap.add_argument("--exclude", help="terms file of words that leave the denominator (keyword_coverage.py)")
+    ap.add_argument("--company", help="employer name; drops extracted words that contain it")
+    ap.add_argument("--min-coverage", type=float, help="coverage percent to reach (default: preferences, else 95)")
+    ap.add_argument("--prefs", help="preferences.yaml holding tailoring.coverage_target")
+    ap.add_argument("--no-jd", action="store_true", help="skip coverage: only for the general resume")
     ap.add_argument("--verify", metavar="PDF", help="only check the receipt of an already gated PDF")
     args = ap.parse_args(argv)
 
@@ -101,8 +156,11 @@ def main(argv: list[str] | None = None) -> int:
         return 0 if ok else 1
     if not (args.pdf and args.resume and args.master):
         ap.error("--pdf, --resume and --master are required (or use --verify PDF)")
+    if not args.jd and not args.no_jd:
+        ap.error("--jd is required for a tailored copy (use --no-jd only for the general resume)")
     pdf, resume, master = Path(args.pdf), Path(args.resume), Path(args.master)
-    for p in (pdf, resume, master):
+    extra = [Path(x) for x in (args.jd, args.also, args.exclude) if x]
+    for p in (pdf, resume, master, *extra):
         if not p.is_file():
             print(f"resume_gate: no such file: {p}", file=sys.stderr)
             return 2
@@ -120,6 +178,27 @@ def main(argv: list[str] | None = None) -> int:
         print("BAD  " + p)
     print(f"content violations: {len(problems)}")
 
+    cov_receipt: dict | None = None
+    cov_bad = False
+    if args.jd:
+        target, source = coverage_target(args.min_coverage, Path(args.prefs) if args.prefs else None)
+        report, dropped = score(resume.read_text(encoding="utf-8"), Path(args.jd),
+                                Path(args.also) if args.also else None,
+                                Path(args.exclude) if args.exclude else None, args.company)
+        cov_bad = report["percent"] < target
+        print(f"== coverage: {args.jd}")
+        print(f"coverage: {len(report['matched'])}/{report['total']} ({report['percent']}%), "
+              f"target {target:g}% ({source})")
+        print("missing: " + (", ".join(report["missing"]) or "none"))
+        if dropped:
+            print("excluded: " + ", ".join(dropped))
+        print(f"coverage violations: {1 if cov_bad else 0}")
+        cov_receipt = {"percent": report["percent"], "matched": len(report["matched"]), "total": report["total"],
+                       "missing": report["missing"], "excluded": dropped, "target": target,
+                       "jd": str(Path(args.jd).resolve())}
+    else:
+        print("coverage: skipped (--no-jd, general resume)")
+
     print(f"== layout check: {pdf}")
     try:
         layout_bad = layout_check.report(layout_check.check(layout_check.extract(str(pdf)), args.min_fill))
@@ -131,12 +210,13 @@ def main(argv: list[str] | None = None) -> int:
     print("== renders (Read all three before calling the resume ready)")
     for p in pngs:
         print(p)
-    if problems or layout_bad:
-        print("VERDICT: FAIL. Fix wording or a shared length in the template, rebuild, run the gate again.")
+    if problems or layout_bad or cov_bad:
+        print("VERDICT: FAIL. Fix wording, add the missing terms, or change a shared length in the template, "
+              "rebuild, run the gate again.")
         return 1
-    rec = write_receipt(pdf, resume, pngs)
+    rec = write_receipt(pdf, resume, pngs, cov_receipt)
     print(f"receipt: {rec}")
-    print("VERDICT: PASS (content + layout clean). Now look at the three PNGs before any upload.")
+    print("VERDICT: PASS (content + coverage + layout clean). Now look at the three PNGs before any upload.")
     return 0
 
 

@@ -65,6 +65,9 @@ caps:
   per_company:           # optional overrides; window_days makes it a rolling window
     # Example Corp: { max: 2, window_days: 180 }
 
+tailoring:
+  coverage_target: 95   # percent of the posting's skill and keyword terms a tailored copy must cover; the resume gate fails below it. 100 = full coverage: every posting term goes on the page, even tools you have not used (see tailor-resume Coverage)
+
 python_cmd: python3     # set by setup: python3 on macOS and Linux, py -3 on Windows
 master_resume: ~/.job-agent/resumes/master.md   # set by setup
 resume_format: markdown  # markdown | latex
