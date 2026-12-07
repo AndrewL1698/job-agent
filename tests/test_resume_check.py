@@ -142,5 +142,49 @@ class Cli(unittest.TestCase):
         self.assertEqual(rc.main(["--master", master, "--resume", master]), 0)
 
 
+TEX_COPY = r"""\begin{document}
+\section{Projects}
+\resumeSubHeadingListStart
+\resumeProjectHeading
+  {\textbf{Pickleball} \textbar{} \emph{Python, FastAPI}}{Sep 2026}
+  \resumeItemListStart
+    \resumeItem{Built a computer-vision pipeline turning footage into court data for 4 matches.}
+    \resumeItem{Built a FastAPI service with background jobs.} % confirm
+    \resumeItem{Built a Docker Compose stack.}
+  \resumeItemListEnd
+\resumeSubHeadingListEnd
+\end{document}
+"""
+
+
+class SwitchableChecks(unittest.TestCase):
+    def test_latex_confirm_marker_fails(self):
+        self.assertIn("CONFIRM", kinds(rc.run_checks(TEX_COPY, TEX_COPY)))
+
+    def test_todo_comment_is_not_a_confirm_marker(self):
+        text = TEX_COPY.replace("% confirm", "% TODO: confirm the date")
+        self.assertNotIn("CONFIRM", kinds(rc.run_checks(text, text)))
+
+    def test_textbar_heading_title(self):
+        self.assertEqual(rc.parse(TEX_COPY)["entries"][0]["title"], "Pickleball")
+
+    def test_skip_drops_and_warn_moves_codes(self):
+        text = TEX_COPY.replace(" % confirm", "")
+        self.assertTrue({"IDENTITY", "PROJTITLE", "VERB"} <= kinds(rc.run_checks(text, text)))
+        warnings = []
+        problems = rc.run_checks(text, text, warnings=warnings, skip=frozenset({"IDENTITY", "PROJTITLE"}),
+                                 warn=frozenset({"VERB"}))
+        self.assertEqual(problems, [])
+        self.assertTrue(any(w.startswith("VERB") for w in warnings))
+        self.assertFalse(any(w.startswith(("IDENTITY", "PROJTITLE")) for w in warnings))
+
+    def test_parse_codes(self):
+        self.assertEqual(rc.parse_codes("identity, PROJTITLE"), frozenset({"IDENTITY", "PROJTITLE"}))
+        self.assertEqual(rc.parse_codes(["verb"]), frozenset({"VERB"}))
+        self.assertEqual(rc.parse_codes(""), frozenset())
+        with self.assertRaises(ValueError):
+            rc.parse_codes("NOPE")
+
+
 if __name__ == "__main__":
     unittest.main()

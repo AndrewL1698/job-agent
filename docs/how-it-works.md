@@ -68,6 +68,8 @@ python3 skills/tailor-resume/scripts/resume_gate.py --pdf tailored.pdf --resume 
 
 The gate prints `VERDICT: PASS` only when the content check and the layout check (one page filled to full height, bullets at most 2 lines with every line at least 95% full, no orphan lines, uniform spacing) are clean and the copy reaches `tailoring.coverage_target` in `preferences.yaml` (95 by default; 100 puts every posting term on the page, tools you have not used in a Skills row). It renders three PNGs to look at, and writes a receipt that `resume_gate.py --verify` checks before any upload.
 
+Using your own LaTeX template instead: set `tailoring.engine: pdflatex`, `tailoring.layout: basic` (one page, bullets at most 2 lines, margins) and, if you want, `tailoring.coverage_mode: required` (every claimable term from the posting's required qualifications must be on the page; bonus terms never block). Checks that do not fit your template can be switched off with `tailoring.skip_checks` or made warnings with `tailoring.warn_checks`. A master can tag bullets by track (`% from: swe`) and keep starting skills rows per track; see `skills/tailor-resume/SKILL.md`.
+
 ## Browser
 
 **Default: your own Chrome.** The agent works in the Chrome you already use, with your existing logins, through [chrome-devtools MCP](https://github.com/ChromeDevTools/chrome-devtools-mcp) and its `--autoConnect` option.

@@ -66,7 +66,13 @@ caps:
     # Example Corp: { max: 2, window_days: 180 }
 
 tailoring:
-  coverage_target: 95   # percent of the posting's skill and keyword terms a tailored copy must cover; the resume gate fails below it. 100 = full coverage: every posting term goes on the page, even tools you have not used (see tailor-resume Coverage)
+  coverage_mode: percent  # percent: reach coverage_target | required: every claimable term from the posting's required qualifications | report: never block on coverage
+  coverage_target: 95   # percent mode: percent of the posting's skill and keyword terms a tailored copy must cover; the resume gate fails below it. 100 = full coverage: every posting term goes on the page, even tools you have not used (see tailor-resume Coverage)
+  engine: tectonic      # tectonic | pdflatex. Use pdflatex for a master that compiles with pdfLaTeX on Overleaf
+  layout: strict        # strict: the default template's layout gate | basic: one page, bullets at most 2 lines, margins (for your own template)
+  skip_checks: []       # content checks to switch off, for example [IDENTITY, PROJTITLE, HACKATHON]
+  warn_checks: []       # content checks to report as warnings only, for example [VERB]
+  # grad_line_macro: gradline   # optional: a \newcommand in your master holding the graduation date line, set per job
 
 python_cmd: python3     # set by setup: python3 on macOS and Linux, py -3 on Windows
 master_resume: ~/.job-agent/resumes/master.md   # set by setup

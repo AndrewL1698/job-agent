@@ -7,7 +7,25 @@ description: Build a one-page tailored resume for one job from the user's master
 
 Python: commands below say `python3`. Use `python_cmd` from `profile/preferences.yaml` instead when it is set (setup writes `py -3` on Windows). Scripts live in this skill's `scripts/` folder.
 
-Tools: `tectonic` builds the PDF. PyMuPDF (`python3 -m pip install pymupdf`) runs the layout check and renders the PNGs. Everything else is standard-library Python. pandoc is not needed.
+Tools: `tectonic` builds the PDF, or `pdflatex` when `tailoring.engine: pdflatex`. PyMuPDF (`python3 -m pip install pymupdf`) runs the layout check and renders the PNGs. Everything else is standard-library Python. pandoc is not needed.
+
+## Settings
+
+Read the `tailoring` block of `preferences.yaml` before the first build. `resume_gate.py` reads the same block, so you never pass these by hand:
+
+- `engine`: `tectonic` (default) or `pdflatex`. With pdflatex, build with `pdflatex -interaction=nonstopmode -halt-on-error <copy>.tex` inside the copy's folder, and copy any `.cls` or `.sty` file the master's folder holds into it first.
+- `layout`: `strict` (default) runs every layout rule below. `basic` is for the user's own template: one page, bullets at most 2 lines, skills rows on one line, nothing outside the margins. In basic mode the template's own spacing, fonts and line fill are the user's choice; do not reword to fill lines.
+- `skip_checks` and `warn_checks`: content check codes the user switched off or made warnings (for example IDENTITY, PROJTITLE, HACKATHON, VERB). The content rules with those codes do not apply.
+- `coverage_mode`: `percent` (default), `required` or `report`. See Coverage.
+- `grad_line_macro`: the name of a `\newcommand` in the master that holds the graduation date line (for example `gradline`). Set it per job from the queue item's `grad_line` (the orchestrator decides it, see job-run); when the item has none, keep the master's value.
+
+## Masters with tracks
+
+A master may tag each bullet, entry and skills row with a trailing `% from: <track>` comment (for example swe, ml, product) and keep starting skills rows per track in an `\iffalse % skills presets` block (`% preset: <track>`), plus a skills bank of `% term | strong or familiar | where used` lines. Then:
+
+1. Pick the track from the posting's title and duties first, and say which in the report.
+2. Start from that track's bullets and preset rows, then swap in any bullet from another track when it fits the posting better. Every bullet in the master is the user's approved wording.
+3. Skills bank: a `strong` term may lead a row; a `familiar` term goes in only when the posting names it. A term whose where-used is `?` goes only in a Skills row, never into a bullet. Put a term in a bullet when its where-used names that entry. A term that is not in the master at all never goes on the page; ask about it (Coverage).
 
 ## The model
 
@@ -66,7 +84,13 @@ Framing
 
 ## Coverage
 
-The target is `tailoring.coverage_target` in `preferences.yaml` (95 when unset). The gate (step 8) scores the copy against the posting and fails below the target, so a short copy is never uploaded.
+`tailoring.coverage_mode` picks the rule the gate (step 8) enforces:
+
+- `percent` (default): the copy reaches `tailoring.coverage_target` (95 when unset) of all extracted terms. The rest of this section describes this mode.
+- `required`: write the terms from the posting's required or minimum qualifications (not preferred, bonus or nice-to-have) to `state/jd/<job_key>.required.txt`, one per line in the posting's spelling, aliases after `|`. Every one must be on the page. A required term the user cannot truthfully claim goes in the `--exclude` file and in "Terms to confirm" (ask, as below 100). Add preferred terms where the master supports them and they fit; they never block. The gate fails a required term that is missing, one that does not appear in the posting, or an empty file. Copy the required lines from the posting into the review file so the user can check the list.
+- `report`: coverage is printed and never blocks.
+
+The rest of this section is the `percent` mode. Its target is `tailoring.coverage_target`; the gate fails below the target, so a short copy is never uploaded.
 
 Terms that never count, at any target: culture or values words ("ownership", "curiosity") and checkable facts (degree, GPA, graduation date, work authorization, clearances, certifications, years of experience). List them in a terms file and pass `--exclude`; the gate prints them as excluded.
 
@@ -89,12 +113,12 @@ Always report general vs tailored: the master's printed page (`--before <master>
 2. Baseline: `python3 scripts/keyword_coverage.py --jd <jd> --resume <master> --company "<company>" --json`. `--company` drops words built from the employer's name. If the posting has tool names the extractor misses, write a terms file (`term | alias`) and pass `--also`. Words that are not skills (a street, a product name) go in the `--exclude` file and the report.
 3. Pick the starting copy (Copies, step 1) and write the new copy in its folder.
 4. Choose entries and bullets by the Content rules: re-rank projects, swap alternates in, reword toward the posting, rebuild the Skills rows. Drop `\iffalse` blocks you do not use.
-5. Score again with `--before <master> --exclude <file> --min <coverage_target>`. Add terms until it reaches the target.
-6. Content check while you edit: `python3 scripts/resume_check.py --master <master> --resume <copy>`. It fails on: unconfirmed bullets, more than 3 bullets, likely 3-line bullets, numbers not in the master, an opening verb used 3+ times, a project first bullet without its identity phrase, a hackathon win without host school and count, not-real wording, AI-tool bullets, and a LaTeX project heading that is not `\projtitle{url}{name}`. Fix every failure. Read the warnings (NOMETRIC, SKILLDUP) and act on them when the master has the evidence.
-7. Build the PDF. LaTeX: `tectonic -X compile <copy>.tex`. Markdown: `python3 scripts/md_to_tex.py copy.md -o copy.tex`, then tectonic. While rewording for line fill, `python3 scripts/layout_check.py <copy>.pdf --bullets-only` is the quick loop.
+5. Score again with `--before <master> --exclude <file> --min <coverage_target>` (in `required` mode: `--required <required file>` instead of `--min`). Add terms until it passes.
+6. Content check while you edit: `python3 scripts/resume_check.py --master <master> --resume <copy>`. It fails on: unconfirmed bullets, more than 3 bullets, likely 3-line bullets, numbers not in the master, an opening verb used 3+ times, a project first bullet without its identity phrase, a hackathon win without host school and count, not-real wording, AI-tool bullets, and a LaTeX project heading that is not `\projtitle{url}{name}`. Pass `--skip` and `--warn` with the codes from `tailoring.skip_checks` and `tailoring.warn_checks`. Fix every failure. Read the warnings (NOMETRIC, SKILLDUP) and act on them when the master has the evidence.
+7. Build the PDF. LaTeX: `tectonic -X compile <copy>.tex`, or pdflatex (Settings). Markdown: `python3 scripts/md_to_tex.py copy.md -o copy.tex`, then tectonic. While rewording for line fill, `python3 scripts/layout_check.py <copy>.pdf --bullets-only` is the quick loop.
 8. **Gate (mandatory before any upload or send):**
-   `python3 scripts/resume_gate.py --pdf <copy>.pdf --resume <copy>.tex --master <master> --jd <jd> --exclude <file> --company "<company>"` (plus `--also <file>` when step 2 used one)
-   It runs the content check, scores coverage against `tailoring.coverage_target` (a copy below the target fails), runs `layout_check.py` on the PDF, renders `full-110dpi.png`, `top-half-220dpi.png` and `bottom-half-220dpi.png` into `gate/`, and on a pass writes the receipt `<copy>.pdf.gate.json`. It must print `content violations: 0`, `coverage violations: 0`, `violations: 0` and `VERDICT: PASS`. `--no-jd` skips coverage and is only for the general resume. The layout check holds:
+   `python3 scripts/resume_gate.py --pdf <copy>.pdf --resume <copy>.tex --master <master> --jd <jd> --exclude <file> --company "<company>"` (plus `--also <file>` when step 2 used one, and `--required <file>` in `required` mode)
+   It runs the content check (minus `skip_checks`), scores coverage by `tailoring.coverage_mode`, runs `layout_check.py` on the PDF, renders `full-110dpi.png`, `top-half-220dpi.png` and `bottom-half-220dpi.png` into `gate/`, and on a pass writes the receipt `<copy>.pdf.gate.json`. It must print `content violations: 0`, `coverage violations: 0`, `violations: 0` and `VERDICT: PASS`. `--no-jd` skips coverage and is only for the general resume. With `layout: basic` the layout check is the short list in Settings. With `strict` it holds:
    - one page, filled to full height (bottom gap at most 43.3pt)
    - every bullet at most 2 rendered lines, every line (the last one too) at least 95% of the text width; no half-empty last lines
    - no orphan or hanging line anywhere (a wrapped Skills row counts), no wrap line without a bullet; every Skills row on one line, the last reaching the right edge

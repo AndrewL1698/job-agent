@@ -185,5 +185,51 @@ class Fails(unittest.TestCase):
         self.assertFlags(m, "pixel: heading to first bullet")
 
 
+def bad_basic(p: lc.Page) -> list[str]:
+    return [m for ok, m in lc.check_basic(p) if not ok]
+
+
+class Basic(unittest.TestCase):
+    def test_template_page_passes(self):
+        self.assertEqual(bad_basic(page()), [])
+
+    def test_any_section_names(self):
+        def m(d):
+            d["rows"][find(d, "Experience")]["parts"][0][2] = "Experience&Leadership"
+        self.assertEqual(bad_basic(page(m)), [])
+
+    def test_short_lines_and_spacing_are_not_checked(self):
+        def m(d):
+            r = d["rows"][find(d, "•Built")]
+            r["parts"][0][1] = 300.0  # a short bullet line fails strict, passes basic
+        self.assertTrue(any("bullet" in p for p in bad(page(m))))
+        self.assertEqual(bad_basic(page(m)), [])
+
+    def test_three_line_bullet_and_two_pages(self):
+        def m(d):
+            i = find(d, "•Built")
+            extra = copy.deepcopy(d["rows"][i + 1])
+            shift(d, i + 2, 12.0)
+            for k in ("base", "top", "bot"):
+                extra[k] += 12.0
+            d["rows"].insert(i + 2, extra)
+            d["pages"] = 2
+        problems = bad_basic(page(m))
+        self.assertTrue(any("bullet 3L" in p for p in problems), problems)
+        self.assertTrue(any("pages: 2" in p for p in problems), problems)
+
+    def test_wrapped_skills_row_and_margin(self):
+        def m(d):
+            last = copy.deepcopy(d["rows"][-1])
+            for k in ("base", "top", "bot"):
+                last[k] += 12.0
+            last["parts"][0][2] = "Prometheus,GCP,Kafka"
+            d["rows"].append(last)
+            d["rows"][find(d, "•Built")]["parts"][0][1] = 590.0
+        problems = bad_basic(page(m))
+        self.assertTrue(any("skills row wraps" in p for p in problems), problems)
+        self.assertTrue(any("outside margins" in p for p in problems), problems)
+
+
 if __name__ == "__main__":
     unittest.main()

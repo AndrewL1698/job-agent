@@ -6,7 +6,7 @@ Markdown (master-resume.md). Alternates never count: LaTeX `\\iffalse ... \\fi`
 blocks and Markdown `<!-- alt --> ... <!-- /alt -->` blocks are skipped.
 
 Violations (each fails the check):
-  CONFIRM   a bullet still carries `<!-- confirm -->` (setup drafted it, the user has not confirmed it)
+  CONFIRM   a line still carries `<!-- confirm -->`, or `% confirm` in LaTeX (not confirmed by the user yet)
   BULLETS   an entry has more than --max-bullets bullets (hard cap 3: swap or reword, never add)
   EMPTY     an Experience or Projects entry has no bullets
   LENGTH    a bullet is longer than --max-chars (a rough proxy for 2 rendered lines; the PDF gate is exact)
@@ -20,6 +20,10 @@ Violations (each fails the check):
             Allowed: "software-in-the-loop simulation", "staged rollout/release/deploy"
   AITOOL    a bullet whose point is using AI coding tools (Claude Code, Codex, Copilot, Cursor)
   PROJTITLE a LaTeX project heading that is not \\projtitle{<url>}{<name>}
+
+Any violation code can be switched off (--skip IDENTITY,PROJTITLE) or turned into a
+warning (--warn VERB); resume_gate.py reads the same lists from tailoring.skip_checks
+and tailoring.warn_checks in preferences.yaml.
 
 Warnings (printed, never fail; fix them when the master has the evidence):
   NOMETRIC  a bullet with no number
@@ -55,6 +59,9 @@ UNREAL_RE = re.compile(
 SIM_RE = re.compile(r"\bsimulat(?:ion|ions|or|ors|ing)\b", re.I)
 SIM_OK_RE = re.compile(r"(?:software-in-the-loop|SITL)\s*$", re.I)
 AITOOL_RE = re.compile(r"Claude Code|\bCodex\b|Copilot|\bCursor\b|\bAI (?:coding )?(?:agents?|assistants?)\b|ChatGPT", re.I)
+CONFIRM_RE = re.compile(r"<!--\s*confirm\s*-->|(?<!\\)%\s*confirm\b", re.I)
+CODES = ("CONFIRM", "BULLETS", "EMPTY", "LENGTH", "METRIC", "VERB", "IDENTITY", "HACKATHON", "UNREAL", "AITOOL",
+         "PROJTITLE")
 
 
 # ---------- parsing ----------
@@ -72,6 +79,7 @@ def tex_plain(s: str) -> str:
     """LaTeX fragment to the text a reader sees."""
     s = re.sub(r"\\projtitle\{[^}]*\}\{([^}]*)\}", r"\1", s)
     s = re.sub(r"\\href\{[^}]*\}\{", "{", s)
+    s = re.sub(r"\\textbar\b(?:\{\})?", "|", s)
     s = re.sub(r"\\([%&#_$])", r"\1", s)
     s = s.replace("~", " ").replace("$|$", "|").replace("--", "-")
     s = re.sub(r"\\[a-zA-Z]+\*?", "", s)
@@ -204,12 +212,42 @@ def check_bullet_wording(title: str, b: str) -> list[str]:
     return problems
 
 
+def parse_codes(value) -> frozenset[str]:
+    """'IDENTITY, projtitle' or a list -> {'IDENTITY', 'PROJTITLE'}. Unknown codes raise ValueError."""
+    if not value:
+        return frozenset()
+    items = value if isinstance(value, (list, tuple, set, frozenset)) else str(value).split(",")
+    codes = frozenset(str(c).strip().upper() for c in items if str(c).strip())
+    unknown = sorted(codes - set(CODES))
+    if unknown:
+        raise ValueError(f"unknown check codes {unknown}; known: {', '.join(CODES)}")
+    return codes
+
+
 def run_checks(master: str, resume: str, max_bullets: int = 3, max_chars: int = 230,
-               max_verb_repeats: int = 2, warnings: list[str] | None = None) -> list[str]:
+               max_verb_repeats: int = 2, warnings: list[str] | None = None,
+               skip: frozenset[str] = frozenset(), warn: frozenset[str] = frozenset()) -> list[str]:
+    """Violations of the copy against its master. Codes in skip are dropped; codes in warn
+    move to warnings (when a warnings list is given) instead of failing."""
+    problems = []
+    for p in _violations(master, resume, max_bullets, max_chars, max_verb_repeats, warnings):
+        code = p.split(" ", 1)[0]
+        if code in skip:
+            continue
+        if code in warn:
+            if warnings is not None:
+                warnings.append(p)
+            continue
+        problems.append(p)
+    return problems
+
+
+def _violations(master: str, resume: str, max_bullets: int, max_chars: int,
+                max_verb_repeats: int, warnings: list[str] | None) -> list[str]:
     problems: list[str] = []
     for line in resume.splitlines():
-        if "<!-- confirm -->" in line:
-            problems.append(f"CONFIRM unconfirmed bullet from setup: {line.strip()[:60]}...")
+        if CONFIRM_RE.search(line):
+            problems.append(f"CONFIRM unconfirmed line: {line.strip()[:60]}...")
     doc = parse(resume)
     entries = doc["entries"]
     bullets = [b for e in entries for b in e["bullets"]]
@@ -275,11 +313,18 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--max-bullets", type=int, default=3)
     ap.add_argument("--max-chars", type=int, default=230)
     ap.add_argument("--max-verb-repeats", type=int, default=2)
+    ap.add_argument("--skip", default="", help="violation codes to switch off, comma separated (e.g. IDENTITY,PROJTITLE)")
+    ap.add_argument("--warn", default="", help="violation codes to report as warnings only (e.g. VERB)")
     args = ap.parse_args(argv)
+    try:
+        skip, warn = parse_codes(args.skip), parse_codes(args.warn)
+    except ValueError as exc:
+        ap.error(str(exc))
     master = Path(args.master).read_text(encoding="utf-8")
     resume = Path(args.resume).read_text(encoding="utf-8")
     warnings: list[str] = []
-    problems = run_checks(master, resume, args.max_bullets, args.max_chars, args.max_verb_repeats, warnings)
+    problems = run_checks(master, resume, args.max_bullets, args.max_chars, args.max_verb_repeats, warnings,
+                          skip=skip, warn=warn)
     for line in summary(resume):
         print(line)
     for w in warnings:

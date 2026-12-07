@@ -143,5 +143,37 @@ class CliTests(unittest.TestCase):
             self.assertIn("Missing:", strict.stdout)
 
 
+class RequiredTermsTests(unittest.TestCase):
+    def test_rest_acronym_folds_into_rest_api(self):
+        names = [t.name.lower() for t in kc.extract_terms("Build REST APIs. Our REST services use Python.")]
+        self.assertEqual(names.count("rest api"), 1)
+        self.assertNotIn("rest", names)
+
+    def test_rest_alone_still_counts_once(self):
+        terms = kc.extract_terms("Experience with REST and Python.")
+        self.assertEqual(sum(t.name.lower() in ("rest", "rest api") for t in terms), 1)
+
+    def test_required_missing_excluded_and_not_in_jd(self):
+        jd = "Minimum: Python, Kubernetes and SQL."
+        req = kc.parse_terms_file("Python\nKubernetes\nSQL\nRust\n")
+        r = kc.required_report("Built a Python service on SQL.", jd, req, {"kubernetes"})
+        self.assertEqual(r["missing"], ["Rust"])
+        self.assertEqual(r["excluded"], ["Kubernetes"])
+        self.assertEqual(r["not_in_jd"], ["Rust"])
+        r = kc.required_report("Built a Python service.", jd, req[:3], set())
+        self.assertEqual(sorted(r["missing"]), ["Kubernetes", "SQL"])
+
+    def test_cli_required_exit_code(self):
+        with tempfile.TemporaryDirectory() as d:
+            jd, cv, req = Path(d, "jd.txt"), Path(d, "cv.txt"), Path(d, "req.txt")
+            jd.write_text("Minimum: Python and SQL.", encoding="utf-8")
+            cv.write_text("Python and SQL work.", encoding="utf-8")
+            req.write_text("Python\nSQL\n", encoding="utf-8")
+            args = ["--jd", str(jd), "--resume", str(cv), "--required", str(req)]
+            self.assertEqual(kc.main(args), 0)
+            cv.write_text("Python work.", encoding="utf-8")
+            self.assertEqual(kc.main(args), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

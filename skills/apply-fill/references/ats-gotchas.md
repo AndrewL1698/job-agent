@@ -55,6 +55,8 @@ Field notes from real application runs. Read the section for the ATS you are on 
 
 - The "autofill from resume" box is separate from the real resume input (`#_systemfield_resume`). Upload to the real input and confirm the filename.
 - JS-set fields can produce "Your form needs corrections". Use real clicks and typing.
+- Location is a search combobox. Type the city, then pick the option by clicking it. The options do not appear in a normal `take_snapshot`; use `take_snapshot` with `verbose: true` (save it with `filePath` inside the workspace, then search it for `option`). To retype, select the field's text first (`select()` from `evaluate_script`, which changes no value); Cmd+A does not select inside it.
+- The posting opens on an Overview tab; the form is on the Application tab (URL ends in `/application`).
 
 ## iCIMS and one-click pages
 

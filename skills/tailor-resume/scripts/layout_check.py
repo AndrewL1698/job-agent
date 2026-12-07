@@ -27,6 +27,10 @@ Checks:
      full-width section rules, all four sections present.
  10. One font size per row type, bold skills labels, no overlapping lines.
 
+--basic runs a light set for a user's own Jake's-style template instead (tailoring.layout:
+basic in preferences.yaml): one page, bullets at most 2 lines, skills rows on one line,
+nothing outside the margins, no overlapping lines. Section names can be anything.
+
 The column positions below match the default template (0.5in side margins, 11pt
 article, 0.15in entry indent). A template with other margins needs new numbers.
 
@@ -340,6 +344,46 @@ def check(page: Page, min_fill: int = 95) -> list[tuple[bool, str]]:
     return res
 
 
+def check_basic(page: Page) -> list[tuple[bool, str]]:
+    """Light checks for a user's own template (layout: basic): one page, bullets at most
+    2 lines, skills rows on one line, nothing outside the margins, no overlapping lines.
+    Sections are found by position and size, so any section names work."""
+    res: list[tuple[bool, str]] = []
+    put = lambda passed, msg: res.append((passed, msg))  # noqa: E731
+    put(page.pages == 1, f"pages: {page.pages}" + ("" if page.pages == 1 else ", need 1"))
+    rows = sorted(page.rows, key=lambda r: r.base)
+    if not rows:
+        put(False, "no text found on page 1")
+        return res
+    body_size = max(set(round(r.size, 1) for r in rows), key=[round(r.size, 1) for r in rows].count)
+    sections = [r for r in rows if abs(r.x0 - SECTION_LEFT) < 1.5 and r.size > body_size + 0.5]
+    last_section = sections[-1].base if sections else None
+    bullets, cur = [], None
+    for r in rows:
+        if r.text.startswith("•"):
+            cur = [r]
+            bullets.append(cur)
+        elif abs(r.x0 - BULLET_LEFT) < 2 and cur is not None:
+            cur.append(r)
+        else:
+            cur = None
+    for b in bullets:
+        put(len(b) <= 2, f"bullet {len(b)}L :: {b[0].text[1:60]}")
+    if last_section is not None:
+        for r in rows:
+            if r.base > last_section and abs(r.x0 - ENTRY_LEFT) < 2 and ":" not in r.text[:30]:
+                put(False, f"skills row wraps onto a second line :: {r.text[:40]}")
+    for r in rows:
+        if r.x1 > RIGHT + 0.6 or r.x0 < LEFT_LIMIT:
+            put(False, f"outside margins x0={r.x0:.1f} x1={r.x1:.1f} :: {r.text[:40]}")
+    for a, b in zip(rows, rows[1:]):
+        if b.base - a.base < 0.75 * min(a.size, b.size):
+            put(False, f"lines overlap: {a.text[:20]!r} / {b.text[:20]!r}")
+    gap = page.height - max(r.bot for r in rows)
+    put(True, f"bottom gap {gap:.1f}pt (not checked in basic mode)")
+    return res
+
+
 def report(results: list[tuple[bool, str]]) -> int:
     for passed, msg in results:
         print(("ok   " if passed else "BAD  ") + msg)
@@ -354,6 +398,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--min-fill", type=int, default=95, help="minimum percent of the text width per bullet line")
     ap.add_argument("--bullets-only", action="store_true",
                     help="quick pass while rewording: only the bullet line-count and fill checks")
+    ap.add_argument("--basic", action="store_true",
+                    help="light checks for your own template: one page, bullets <= 2 lines, margins")
     args = ap.parse_args(argv)
     try:
         page = extract(args.pdf)
@@ -363,9 +409,9 @@ def main(argv: list[str] | None = None) -> int:
     except Exception as exc:  # unreadable or missing PDF
         print(f"layout_check: cannot read {args.pdf}: {exc}", file=sys.stderr)
         return 2
-    results = check(page, args.min_fill)
+    results = check_basic(page) if args.basic else check(page, args.min_fill)
     if args.bullets_only:
-        results = [r for r in results if re.match(r"bullet \d+L |wrap line", r[1])]
+        results = [r for r in results if re.match(r"bullet \d+L|wrap line", r[1])]
     return 1 if report(results) else 0
 
 

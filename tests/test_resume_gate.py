@@ -87,5 +87,29 @@ class CoverageTarget(unittest.TestCase):
         self.assertNotIn("ownership", [t.lower() for t in report["matched"] + report["missing"]])
 
 
+class Settings(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.prefs = Path(self.tmp.name) / "preferences.yaml"
+        self.prefs.write_text("tailoring:\n  coverage_mode: required\n  layout: basic\n"
+                              "  skip_checks: [IDENTITY, PROJTITLE]\n  warn_checks: VERB\n", encoding="utf-8")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_flag_beats_preferences_beats_default(self):
+        s = resume_gate.setting
+        self.assertEqual(s(None, "coverage_mode", self.prefs, "percent", resume_gate.COVERAGE_MODES), "required")
+        self.assertEqual(s("report", "coverage_mode", self.prefs, "percent", resume_gate.COVERAGE_MODES), "report")
+        self.assertEqual(s(None, "layout", Path(self.tmp.name) / "none.yaml", "strict"), "strict")
+        self.assertEqual(s(None, "skip_checks", self.prefs, ""), ["IDENTITY", "PROJTITLE"])
+        self.assertEqual(s(None, "warn_checks", self.prefs, ""), "VERB")
+
+    def test_bad_value_raises(self):
+        self.prefs.write_text("tailoring:\n  layout: loose\n", encoding="utf-8")
+        with self.assertRaises(ValueError):
+            resume_gate.setting(None, "layout", self.prefs, "strict", resume_gate.LAYOUTS)
+
+
 if __name__ == "__main__":
     unittest.main()

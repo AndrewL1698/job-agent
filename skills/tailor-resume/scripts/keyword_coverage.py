@@ -15,6 +15,9 @@ Alternates in the master (\\iffalse ... \\fi, <!-- alt --> ... <!-- /alt -->) ne
 so they are dropped before scoring: --before master scores the master's printed page.
 --exclude takes terms the user cannot truthfully claim and culture or values words;
 they leave the denominator. Target: 95% of claimable terms, 100% when every one fits.
+--required takes the terms from the posting's required or minimum qualifications (a terms
+file the tailoring agent writes, quoting the posting): every one must be on the page, except
+excluded ones, and every one must appear in the posting.
 
 Acronyms found only by their shape (for example IT, AI, S3) match case-sensitively,
 so the English word "it" never counts as the acronym "IT". URLs and email
@@ -140,6 +143,10 @@ STOP_ACRONYMS = {
     "WY", "PR",
 }
 
+# Capitalized tool-like words that name a vocabulary term. Kept out of VOCAB because the
+# lowercase word is ambiguous ("the rest of the team"); in capitals it is the API style.
+TOKEN_ALIASES = {"rest": "rest api"}
+
 _BOUNDARY_BEFORE = r"(?<![a-z0-9+#])"
 _BOUNDARY_AFTER = r"(?![a-z0-9+#])"
 
@@ -246,7 +253,7 @@ def extract_terms(jd_text: str, company: str | None = None) -> list[Term]:
         low = token.lower()
         if any(w in low for w in company_words):
             continue
-        canonical = lookup.get(low, low)
+        canonical = lookup.get(low) or TOKEN_ALIASES.get(low, low)
         if canonical in seen:
             continue
         seen.add(canonical)
@@ -277,6 +284,22 @@ def coverage(resume_text: str, terms: list[Term]) -> dict:
     return {"total": total, "matched": matched, "missing": missing, "percent": pct}
 
 
+def required_report(resume_text: str, jd_text: str, required: list[Term], exclude: set[str]) -> dict:
+    """Required terms (from the posting's required or minimum qualifications) against the copy.
+
+    Excluded terms (ones the user cannot truthfully claim) leave the list and are reported.
+    A required term that never appears in the posting is reported as not_in_jd: the terms
+    file must quote the posting, not add to it.
+    """
+    jd_norm, jd_cased = normalize(jd_text), strip_markup(jd_text)
+    kept = [t for t in required if t.name.lower() not in exclude]
+    excluded = [t.name for t in required if t.name.lower() in exclude]
+    not_in_jd = [t.name for t in kept if not has_term(jd_norm, t, jd_cased)]
+    report = coverage(resume_text, kept)
+    report.update({"excluded": excluded, "not_in_jd": not_in_jd})
+    return report
+
+
 def compare(before_text: str, after_text: str, terms: list[Term]) -> dict:
     before = coverage(before_text, terms)
     after = coverage(after_text, terms)
@@ -304,6 +327,8 @@ def main(argv: list[str] | None = None) -> int:
                     "culture or values words. They leave the denominator; list them in the report")
     ap.add_argument("--company", help="employer name; drops extracted words that contain it")
     ap.add_argument("--min", type=float, help="exit 1 when coverage is below this percent")
+    ap.add_argument("--required", help="terms file of the posting's required terms; exit 1 when one is missing "
+                    "from the resume (excluded terms aside) or does not appear in the posting")
     ap.add_argument("--json", action="store_true", help="print JSON instead of text")
     args = ap.parse_args(argv)
 
@@ -312,11 +337,15 @@ def main(argv: list[str] | None = None) -> int:
     if args.also:
         have = {t.name.lower() for t in terms}
         terms += [t for t in parse_terms_file(_read(args.also)) if t.name.lower() not in have]
+    drop: set[str] = set()
     if args.exclude:
         drop = {t.name.lower() for t in parse_terms_file(_read(args.exclude))}
         terms = [t for t in terms if t.name.lower() not in drop]
 
     resume_text = _read(args.resume)
+    req = None
+    if args.required:
+        req = required_report(resume_text, jd_text, parse_terms_file(_read(args.required)), drop)
     if args.before:
         report = compare(_read(args.before), resume_text, terms)
         final = report["after"]
@@ -325,7 +354,7 @@ def main(argv: list[str] | None = None) -> int:
         final = report
 
     if args.json:
-        print(json.dumps(report, indent=2))
+        print(json.dumps({**report, "required": req} if req is not None else report, indent=2))
     elif args.before:
         print(f"Before: {_fmt(report['before'])}")
         print(f"After:  {_fmt(report['after'])}")
@@ -337,8 +366,16 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Coverage: {_fmt(report)}")
         print("Matched: " + (", ".join(report["matched"]) or "none"))
         print("Missing: " + (", ".join(report["missing"]) or "none"))
+    if req is not None and not args.json:
+        print(f"Required: {_fmt(req)}; missing: " + (", ".join(req["missing"]) or "none"))
+        if req["excluded"]:
+            print("Required but excluded (ask the user): " + ", ".join(req["excluded"]))
+        if req["not_in_jd"]:
+            print("Not in the posting (fix the required file): " + ", ".join(req["not_in_jd"]))
 
     if args.min is not None and final["percent"] < args.min:
+        return 1
+    if req is not None and (req["missing"] or req["not_in_jd"]):
         return 1
     return 0
 
