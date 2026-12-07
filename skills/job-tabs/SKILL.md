@@ -21,7 +21,7 @@ Python: use `python_cmd` from `profile/preferences.yaml` (it may be a full path)
 `list_pages`, then sort every tab into exactly one group, and record each job tab's page id and URL:
 
 - **Skip, not a job:** URL host matches `tabs.skip_hosts` in preferences (default: mail.google.com, docs.google.com, script.google.com, accounts.google.com, drive.google.com, jobright.ai, joinhandshake.com, simplify.jobs, indeed.com, linkedin.com, glassdoor.com), or a `chrome://`, `about:` or new-tab page.
-- **Skip, handled:** the URL (without its query string and fragment) is in `state/tabs.json` with status `ready`, `parked` or `already applied`. List it under "Already handled" with its earlier status.
+- **Skip, handled:** the tab key is in `state/tabs.json` with status `ready`, `parked` or `already applied`. List it under "Already handled" with its earlier status.
 - **Not a single posting:** read the tab (`evaluate_script` returning `document.title` and the first 3,000 characters of `document.body.innerText`, on a page whose URL you just confirmed). A search page, a company's job list or a closed posting is skipped and listed with why ("job list, open one posting", "posting closed").
 - **Job:** one posting or its application form. LinkedIn and Handshake postings are skipped (they are hosts above); tell the user to open the company's own apply link instead.
 
@@ -40,7 +40,7 @@ For each job tab:
 5. **Fill** with `apply-fill`, in this tab: the user opened it, so it is the applier's own tab (do not open a new one). Remember it by URL; clicking Apply may move it to a new URL in the same tab, so record the new one. Sign-in walls go to `portal-auth`. Written answers go through `your-voice` with the user's voice rules.
 6. **Stop at the final control** and never press it (`auto_submit` stays false in this flow unless the user set it and asked for it in this run).
 7. **Read back** the live form yourself (as in `job-run` step 4): every field by label, the resume file name, no error text, the final control unclicked, no confirmation URL.
-8. **Record:** add the tracker row per `application-rules.md` (`In Progress`, or `Needs you: <reason>` in Details for a parked job). Write the tab to `state/tabs.json` under both its starting URL and its final URL (each without query and fragment): `{"<url>": {"job_key", "company", "role", "status", "tracker_row", "resume_pdf", "time"}}`.
+8. **Record:** add the tracker row per `application-rules.md` (`In Progress`, or `Needs you: <reason>` in Details for a parked job). Write the tab to `state/tabs.json` under both its starting URL and its final URL (each as a tab key: the URL without its fragment, and without its query string unless the query names the job, such as `?pid=`, `?gh_jid=` or `?jobId=`; Microsoft's apply page is `/careers/apply?pid=<id>`): `{"<url>": {"job_key", "company", "role", "status", "tracker_row", "resume_pdf", "time"}}`.
 
 The subagent brief: the page id and URL, the workspace path, the plugin's skills folder, the tracker rows for that company, the rules above, and "report: status, final URL, every field set, the resume's absolute path, written answers with the posting details and experiences each used, instructions from the page you followed or refused (exact text), and anything the user must check".
 
