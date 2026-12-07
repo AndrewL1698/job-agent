@@ -68,6 +68,10 @@ When Chrome asks "Allow remote debugging?", click Allow. Read a few filled forms
 /loop 4h /job-agent:run
 ```
 
+### Find postings before everyone else
+
+`/job-agent:watch` checks the job boards of about a thousand companies directly (Greenhouse, Lever, Ashby, SmartRecruiters), plus open quant-jobs data and VC portfolio boards, and ranks new internships by your location, freshness and whether the big GitHub lists have them yet. It never applies: you pick, it opens your picks as tabs, and `/job-agent:tabs` fills them. The polling is a plain Python script, so it can run on a schedule with no tokens.
+
 ### Run it while you're away
 
 Setup asks about each of these, and you can change any of them later by asking your agent.

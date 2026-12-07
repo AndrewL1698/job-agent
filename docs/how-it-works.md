@@ -20,10 +20,12 @@ The README is the short version. This page has the detail: each skill, the brows
 | --- | --- | --- |
 | Setup | `job-setup` | Writes your preferences and standing answers, records your master resume, attaches to Chrome, captures your JobRight feed |
 | Scan | `job-scan` | Reads your JobRight "Most Recent" feed down to the last card it saw. Falls back to the Indeed MCP connector |
+| Watch | `job-watch` | Optional second source. Polls the public job boards of about a thousand companies (Greenhouse, Lever, Ashby, SmartRecruiters), Kadoa's open quant-jobs data and Getro-powered VC portfolio boards. Keeps internships that fit your tracks, terms and locations, ranks them by location, freshness and whether the big GitHub lists already carry them, and opens your picks as tabs. Never applies |
 | Gate | `job-gate` | Filters by title and role fit, term, pay floor, location, freshness (it cuts reposts by first-seen and the employer's own posting date) and caps. Checks that you have not applied to that req already and stops the job if that check cannot run. Keeps the best one or two roles per company and holds jobs waiting on a referral |
 | Tailor | `tailor-resume` | Copies your master, picks the best entries and bullets, reports keyword coverage before and after against your `tailoring.coverage_target`, asks you about missing terms below a 100 target |
 | Fill | `apply-fill` | Fills the form in its own tab with real clicks and typing, uploads the resume, checks every field |
 | Sign in | `portal-auth` | Tries Sign in with Google, then Microsoft, then LinkedIn, then a login Chrome already saved. Otherwise it parks the job for you |
+| Tabs | `job-tabs` | Fills every posting you opened as a tab in the dedicated window, one at a time, and stops at Submit |
 | Run | `job-run` | Runs the loop, one applier per job, each with its own browser connection, then re-checks every form |
 | Track | `tracker` | Local CSV by default, or Notion or Google Sheets. Finds the receipt email after a submit |
 | Sync | `status-sync` | Reads new email for assessments, interviews, offers and rejections and updates each row |

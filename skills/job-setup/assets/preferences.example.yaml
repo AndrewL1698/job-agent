@@ -99,6 +99,16 @@ sources:
     #   kind: page        # page: a public page read in your browser, no login
     #   url: https://example.com/careers
 
+watch:                   # /job-agent:watch: fresh internships from companies' own job feeds (every key optional)
+  tracks: [swe, ml, pm]  # add quant for quant research and trading roles
+  terms: [Summer 2027]   # titles naming another year or season are dropped
+  max_age_days: 21       # postings published earlier are dropped
+  top: 25                # rows in each report
+  sources: [simplify, vanshb03, kadoa, getro]
+  getro_boards: [jobs.lererhippeau.com, jobs.primary.vc, jobs.greycroft.com, jobs.technyc.org]
+  extra_companies: []    # job URLs of companies to always watch
+  exclude_companies: []
+
 browser:
   mode: main             # main: your own signed-in Chrome (--autoConnect) | dedicated: separate job-agent profile
   port: 9333             # dedicated mode only; not 9222, which your main Chrome may use
